@@ -5,7 +5,7 @@
    بسيرفر حقيقي بعدين).
    ========================================================================= */
 
-import { PeerBackend, usernamePeerId, sha256Hex, normalizePhone, isValidPhone } from './backend.js';
+import { PeerBackend, usernamePeerId, roomPeerId, sha256Hex, normalizePhone, isValidPhone } from './backend.js';
 import { VoiceKit } from './voice-kit.js';
 import { ICE_SERVERS, NETWORK_HINT } from './ice.js';
 
@@ -213,7 +213,10 @@ function onNetStatus(status, info) {
       if (!S.netOnline) toast(NETWORK_HINT);
     }, 12000);
   }
-  if (status === 'online') retryPending();
+  if (status === 'online') {
+    retryPending();
+    reopenMyRoomHubs();
+  }
 }
 
 /* ----------------------------------------------------------- networking events */
@@ -314,6 +317,15 @@ function rememberProfile(p) {
   const chat = S.chats[clean.u];
   if (chat) { chat.profile = clean; saveChats(); }
   store.set('wansa.contacts', S.contacts);
+}
+
+async function reopenMyRoomHubs() {
+  if (!S.backend || !S.me) return;
+  for (const room of Object.values(S.rooms)) {
+    if (room.host !== S.me.u) continue;
+    const pid = await roomPeerId(room.code);
+    S.backend.openRoomHub(pid);
+  }
 }
 
 function retryPending() {
@@ -531,21 +543,50 @@ function roomCode() {
   return out;
 }
 
-function createRoom(name) {
-  const code = roomCode();
-  const room = {
-    code,
-    name,
-    host: S.me.u,
-    members: [{ u: S.me.u, name: S.me.name, color: S.me.color }],
-    msgs: [],
-    joined: true,
-  };
-  S.rooms[code] = room;
-  saveRooms();
-  renderRooms();
-  openRoom(code);
-  toast('الروم اتعمل — ابعت الكود أو اللينك لأصحابك');
+async function createRoom(name) {
+  if (!S.backend) return toast('مفيش اتصال دلوقتي — جرّب تاني بعد شوية');
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const code = roomCode();
+    const pid = await roomPeerId(code);
+    const hub = S.backend.openRoomHub(pid);
+    if (!hub) break;
+    const free = await new Promise((resolve) => {
+      let done = false;
+      const finish = (v) => { if (!done) { done = true; resolve(v); } };
+      hub.on('open', () => finish(true));
+      hub.on('error', (err) => { if (err && err.type === 'unavailable-id') finish(false); });
+      setTimeout(() => finish(true), 6000);
+    });
+    if (!free) { S.backend.closeRoomHub(pid); continue; }
+
+    const room = {
+      code,
+      name,
+      host: S.me.u,
+      members: [{ u: S.me.u, name: S.me.name, color: S.me.color }],
+      msgs: [],
+      joined: true,
+    };
+    S.rooms[code] = room;
+    saveRooms();
+    renderRooms();
+    openRoom(code);
+    toast('الروم اتعمل — ابعت الكود ' + code + ' أو اللينك لأصحابك');
+    return;
+  }
+  toast('مش قادر أعمل روم دلوقتي — جرّب تاني');
+}
+
+function parseRoomInput(input) {
+  const raw = String(input || '').trim();
+  if (!raw) return null;
+  const link = raw.match(/#\/r\/([a-z0-9_]+)\/([A-Za-z0-9]{4,8})/i);
+  if (link) return { host: link[1].toLowerCase(), code: link[2].toUpperCase() };
+  const pair = raw.match(/^@?([a-z0-9_]+)[\s\/-]([A-Za-z0-9]{4,8})$/i);
+  if (pair) return { host: pair[1].toLowerCase(), code: pair[2].toUpperCase() };
+  const bare = raw.replace(/[^A-Za-z0-9]/g, '');
+  if (/^[A-Za-z0-9]{4,8}$/.test(bare)) return { host: null, code: bare.toUpperCase() };
+  return null;
 }
 
 function roomLink(room) {
@@ -702,17 +743,23 @@ function applyRoster(d) {
 async function joinRoom(host, code) {
   if (!S.backend) return toast('مفيش اتصال دلوقتي');
   toast('بيدخل الروم…');
-  const ok = await sendTo(host, { k: 'rjoin', code, profile: S.me, name: '' });
+  const hubPid = await roomPeerId(code);
+  const attempt = async () => {
+    let ok = await S.backend.sendRaw(hubPid, { k: 'rjoin', code, profile: S.me });
+    if (!ok && host) ok = await sendTo(host, { k: 'rjoin', code, profile: S.me });
+    return ok;
+  };
+  let ok = await attempt();
   if (!ok) {
     await new Promise((r) => setTimeout(r, 1500));
-    const retry = await sendTo(host, { k: 'rjoin', code, profile: S.me, name: '' });
-    if (!retry) {
-      toast(NETWORK_HINT + ' — أو صاحب الروم مش فاتح التطبيق');
-      return;
-    }
+    ok = await attempt();
+  }
+  if (!ok) {
+    toast('الروم مش مفتوح دلوقتي — صاحب الروم لازم يكون فاتح التطبيق، أو ' + NETWORK_HINT);
+    return;
   }
   if (!S.rooms[code]) {
-    S.rooms[code] = { code, name: 'روم ' + code, host, members: [{ u: S.me.u, name: S.me.name, color: S.me.color }], msgs: [], joined: true };
+    S.rooms[code] = { code, name: 'روم ' + code, host: host || '', members: [{ u: S.me.u, name: S.me.name, color: S.me.color }], msgs: [], joined: true };
     saveRooms();
     renderRooms();
   }
@@ -723,7 +770,7 @@ async function maybeJoinFromHash() {
   const m = location.hash.match(/^#\/r\/([a-z0-9_]+)\/([A-Z0-9]{4,8})$/i);
   if (!m) return;
   history.replaceState(null, '', location.pathname);
-  const host = m[1].toLowerCase();
+  const host = m[1] && m[1].toLowerCase() !== '-' ? m[1].toLowerCase() : null;
   const code = m[2].toUpperCase();
   // استنى لحد ما نبقى متصلين قبل ما نحاول ندخل
   for (let i = 0; i < 20; i++) {
@@ -734,11 +781,50 @@ async function maybeJoinFromHash() {
 }
 
 /* ----------------------------------------------------------- voice */
+const remoteStreams = new Map(); // peerId -> MediaStream القادم من الطرف التاني
+
+/* عناصر الصوت بتاعت voice-kit: بنسيبها تشغّل الصوت بنفسها (مش بنحطها في WebAudio)
+   وبنحاول نشغّلها أكتر من مرة، لأن الموبايل بيمنع التشغيل التلقائي. */
+function hardenAudioEl(a) {
+  a.autoplay = true;
+  a.setAttribute('playsinline', '');
+  a.muted = false;
+  a.volume = 1;
+  a.style.display = 'none';
+  const tryPlay = () => { const p = a.play(); if (p && p.catch) p.catch(() => {}); };
+  tryPlay();
+  setTimeout(tryPlay, 300);
+  setTimeout(tryPlay, 1200);
+  setTimeout(tryPlay, 3000);
+}
+
+/* أي لمسة في الصفحة بتفكّ قفل الصوت على الموبايل */
+function unlockAudio() {
+  for (const a of $$('#audio-root audio')) {
+    if (a.paused) { const p = a.play(); if (p && p.catch) p.catch(() => {}); }
+  }
+  if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+}
+['pointerdown', 'touchstart', 'click'].forEach((ev) =>
+  document.addEventListener(ev, unlockAudio, { passive: true })
+);
+
 class TaggedVoiceKit extends VoiceKit {
   _conn(id) {
-    const before = new Set($('#audio-root').querySelectorAll('audio'));
+    const root = $('#audio-root');
+    const before = new Set(root.querySelectorAll('audio'));
     const c = super._conn(id);
-    for (const a of $$('#audio-root audio')) if (!before.has(a)) a.dataset.peer = id;
+    for (const a of root.querySelectorAll('audio')) {
+      if (!before.has(a)) { a.dataset.peer = id; hardenAudioEl(a); }
+    }
+    // ontrack بتاعت voice-kit بتظبط عنصر الصوت؛ بنلفّها كمان عشان نقيس مستوى
+    // الصوت من الـ stream نفسه بدل ما ناخد الصوت من العنصر
+    const prevTrack = c.pc.ontrack;
+    c.pc.ontrack = (e) => {
+      try { prevTrack && prevTrack.call(c.pc, e); } catch (_) { /* ignore */ }
+      const st = e.streams && e.streams[0];
+      if (st) { remoteStreams.set(id, st); watchRemote(id, st); }
+    };
     return c;
   }
 }
@@ -861,7 +947,16 @@ function renderCall() {
   const st = $('#call-state');
   const tm = $('#call-timer');
   const map = { calling: 'بيتصل…', ringing: 'مكالمة واردة', connecting: 'بيكوّن المكالمة…', live: 'المكالمة شغالة', noanswer: 'محدش رد', declined: 'المكالمة اترفضت', ended: 'المكالمة قفلت' };
-  if (st) st.textContent = S.call.hint && S.call.state !== 'live' ? NETWORK_HINT : (map[S.call.state] || '');
+  if (st) {
+    if (S.call.hint && S.call.state !== 'live') st.textContent = NETWORK_HINT;
+    else if (S.call.state === 'live' && !S.call.remoteAudio && S.call.liveAt && Date.now() - S.call.liveAt > 8000) {
+      st.textContent = 'مفيش صوت واصل — دوس على الشاشة، أو اقفل وجرّب تاني';
+    } else if (S.call.state === 'live' && S.call.remoteAudio && !S.call.remoteSpeaking) {
+      st.textContent = 'المكالمة شغالة';
+    } else {
+      st.textContent = map[S.call.state] || '';
+    }
+  }
   if (tm) tm.textContent = S.call.state === 'live' && S.call.liveAt
     ? new Date(Date.now() - S.call.liveAt).toISOString().slice(14, 19)
     : '';
@@ -909,23 +1004,25 @@ function ensureCtx() {
   return audioCtx;
 }
 
-function scanRemoteAudio() {
+/* بنقيس صوت الطرف التاني من الـ stream: source → analyser → gain(0) → destination.
+   الـ gain صفر عشان مفيش صوت بيتضاعف، والعنصر <audio> بيفضل هو اللي بيطلّع الصوت. */
+function watchRemote(pid, stream) {
   const ctx = ensureCtx();
   if (!ctx) return;
-  for (const el of $$('#audio-root audio[data-peer]')) {
-    const pid = el.dataset.peer;
-    if (analysed.has(el)) { levelMap.set(pid, analysed.get(el)); continue; }
-    if (!el.srcObject) continue;
-    try {
-      const src = ctx.createMediaElementSource(el);
-      const an = ctx.createAnalyser();
-      an.fftSize = 512;
-      src.connect(an);
-      an.connect(ctx.destination);
-      analysed.set(el, an);
-      levelMap.set(pid, an);
-    } catch (e) { /* element already wired */ }
-  }
+  if (levelMap.has(pid)) return;
+  try {
+    const src = ctx.createMediaStreamSource(stream);
+    const an = ctx.createAnalyser();
+    an.fftSize = 512;
+    const sink = ctx.createGain();
+    sink.gain.value = 0;
+    src.connect(an);
+    an.connect(sink);
+    sink.connect(ctx.destination);
+    levelMap.set(pid, an);
+    if (S.call && S.call.pid === pid) { S.call.remoteAudio = true; renderCall(); }
+    if (S.active && S.active.type === 'room') renderRoomMembers();
+  } catch (e) { /* ignore */ }
 }
 
 function scanMic() {
@@ -955,22 +1052,27 @@ function rms(analyser) {
 }
 
 function speakingLoop() {
-  scanRemoteAudio();
   scanMic();
-  const active = new Set();
-  if (S.vk && S.vk.enabled && !S.vk.muted && rms(micAnalyser) > 0.035 && S.me) active.add(S.me.u);
+  const remote = new Set();
   for (const [pid, an] of levelMap) {
     const user = S.pidToUser[pid];
-    if (user && rms(an) > 0.035) active.add(user);
+    if (user && rms(an) > 0.035) remote.add(user);
   }
-  let changed = active.size !== S.speaking.size;
-  if (!changed) for (const u of active) if (!S.speaking.has(u)) { changed = true; break; }
+  const meSpeaking = !!(S.vk && S.vk.enabled && !S.vk.muted && rms(micAnalyser) > 0.035);
+  // في الروم اسمك بينوّر لما تتكلم إنت كمان؛ في المكالمة المؤشر للطرف التاني بس
+  const uiSet = new Set(remote);
+  if (meSpeaking && S.me) uiSet.add(S.me.u);
+
+  let changed = uiSet.size !== S.speaking.size;
+  if (!changed) for (const u of uiSet) if (!S.speaking.has(u)) { changed = true; break; }
   if (changed) {
-    S.speaking = active;
+    S.speaking = uiSet;
     if (S.active && S.active.type === 'room') renderRoomMembers();
-    if (S.call) {
-      const st = $('#call-state');
-      if (st && S.call.state === 'live') st.textContent = active.size ? 'بيتكلم…' : 'المكالمة شغالة';
+  }
+  if (S.call) {
+    const st = $('#call-state');
+    if (st && S.call.state === 'live') {
+      st.textContent = remote.size ? 'بيتكلم…' : (S.call.remoteAudio ? 'المكالمة شغالة' : 'مستني الصوت…');
     }
   }
 }
@@ -1032,13 +1134,12 @@ function wire() {
   });
 
   $('#btn-join-room').addEventListener('click', () => {
-    const v = $('#join-code').value.trim();
-    if (!v) return;
-    const m = v.match(/(?:#\/r\/)?([a-z0-9_]+)[\/-]([A-Za-z0-9]{4,8})/);
+    const parsed = parseRoomInput($('#join-code').value);
+    if (!parsed) return formError('#join-err', 'اكتب كود الروم (4 حروف) أو الصق اللينك');
+    formError('#join-err', '');
     $('#modal-join').hidden = true;
     $('#join-code').value = '';
-    if (m) joinRoom(m[1].toLowerCase(), m[2].toUpperCase());
-    else toast('الكود لازم يكون بالشكل: host-CODE أو اللينك كامل');
+    joinRoom(parsed.host, parsed.code);
   });
 
   document.addEventListener('click', (ev) => {
@@ -1049,10 +1150,9 @@ function wire() {
     const back = ev.target.closest('[data-back]');
     if (back) { goBack(); return; }
     if (ev.target.closest('#quick-join-btn')) {
-      const v = $('#quick-join') ? $('#quick-join').value.trim() : '';
-      const m = v.match(/(?:#\/r\/)?([a-z0-9_]+)[\/-]([A-Za-z0-9]{4,8})/);
-      if (m) joinRoom(m[1].toLowerCase(), m[2].toUpperCase());
-      else toast('اكتب الكود بالشكل: host-CODE');
+      const parsed = parseRoomInput($('#quick-join') ? $('#quick-join').value : '');
+      if (parsed) { $('#quick-join').value = ''; joinRoom(parsed.host, parsed.code); }
+      else toast('اكتب كود الروم (4 حروف) أو الصق اللينك');
     }
   });
 
@@ -1125,6 +1225,23 @@ window.__wansa = {
     if (S.active && S.active.type === 'room') renderRoomMembers();
     setTimeout(() => { S.speaking.delete(user); if (S.active && S.active.type === 'room') renderRoomMembers(); }, ms);
   },
+  callDiag: () => ({
+    state: S.call && S.call.state,
+    remoteAudio: !!(S.call && S.call.remoteAudio),
+    speaking: [...S.speaking],
+    audioEls: [...document.querySelectorAll('#audio-root audio')].map((a) => ({
+      peer: a.dataset.peer,
+      hasStream: !!a.srcObject,
+      tracks: a.srcObject ? a.srcObject.getAudioTracks().map((t) => ({ enabled: t.enabled, muted: t.muted, readyState: t.readyState })) : [],
+      paused: a.paused,
+      muted: a.muted,
+      volume: a.volume,
+    })),
+    remoteStreams: [...remoteStreams.keys()],
+    levels: [...levelMap.entries()].map(([pid, an]) => ({ pid, rms: Math.round(rms(an) * 1000) / 1000 })),
+    micRms: Math.round(rms(micAnalyser) * 1000) / 1000,
+    ctx: audioCtx && audioCtx.state,
+  }),
   shareLink: () => {
     const room = S.active && S.rooms[S.active.id];
     return room ? roomLink(room) : null;

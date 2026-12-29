@@ -44,6 +44,13 @@ export async function usernamePeerId(username) {
   return PEER_PREFIX + '-u-' + h.slice(0, 24);
 }
 
+/* كود الروم نفسه بقى عنوان: أي حد عنده الكود يقدر يوصل لصاحب الروم من غير
+   ما يعرف اسم المستخدم بتاعه. */
+export async function roomPeerId(code) {
+  const h = await sha256Hex(SALT + '|r|' + String(code).toUpperCase().trim());
+  return PEER_PREFIX + '-r-' + h.slice(0, 24);
+}
+
 export async function phonePeerId(phone) {
   const h = await sha256Hex(SALT + '|p|' + normalizePhone(phone));
   return PEER_PREFIX + '-p-' + h.slice(0, 24);
@@ -67,6 +74,7 @@ export class PeerBackend {
     this.userPeerId = null;
     this.phonePid = null;
     this.conns = new Map(); // peerId -> DataConnection
+    this.hubs = new Map(); // roomPeerId -> Peer (الروم اللي أنا صاحبه)
     this.pending = new Map(); // peerId -> [{resolve,reject}]
     this.ready = false;
   }
@@ -133,6 +141,26 @@ export class PeerBackend {
       });
       cp.on('error', () => { /* a duplicate claim just means another tab has it */ });
     } catch (e) { /* ignore */ }
+  }
+
+  /** افتح عنوان الروم ده باسمي (صاحب الروم). يرجع الـ Peer أو null. */
+  openRoomHub(pid) {
+    if (!this.ready || !pid) return null;
+    if (this.hubs.has(pid)) return this.hubs.get(pid);
+    const p = new Peer(pid, { debug: 1, config: { iceServers: ICE_SERVERS } });
+    p.on('connection', (conn) => this._attach(conn));
+    p.on('error', (err) => {
+      if (err && err.type === 'unavailable-id') this.onStatus('room-code-taken', pid);
+    });
+    this.hubs.set(pid, p);
+    return p;
+  }
+
+  closeRoomHub(pid) {
+    const p = this.hubs.get(pid);
+    if (!p) return;
+    try { p.destroy(); } catch (e) { /* ignore */ }
+    this.hubs.delete(pid);
   }
 
   _settle(pid, conn, err) {
@@ -275,6 +303,8 @@ export class PeerBackend {
   }
 
   disconnect() {
+    for (const p of this.hubs.values()) { try { p.destroy(); } catch (e) { /* ignore */ } }
+    this.hubs.clear();
     for (const conn of this.conns.values()) { try { conn.close(); } catch (e) { /* ignore */ } }
     this.conns.clear();
     try { this.peer && this.peer.destroy(); } catch (e) { /* ignore */ }
