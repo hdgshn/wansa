@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ونسة — شات ومكالمات</title>
+<meta name="description" content="ونسة: شات ومكالمات صوتية بين أصحابك">
+<meta name="theme-color" content="#0b141a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ونسة">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ======================= تسجيل الدخول ======================= -->
+<section id="screen-auth" class="screen on">
+  <div class="auth-wrap">
+    <div class="brand">
+      <div class="brand-logo">
+        <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M12 22c0-6.6 5.4-12 12-12h16c6.6 0 12 5.4 12 12v10c0 6.6-5.4 12-12 12H30l-9 8v-8.6C15.8 41.7 12 37.2 12 32z" fill="currentColor" opacity=".18"/><path d="M24 27v10M32 23v18M40 27v10" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg>
+      </div>
+      <h1>ونسة</h1>
+      <p class="brand-sub">شات ومكالمات صوتية بين أصحابك</p>
+    </div>
+
+    <div class="auth-card">
+      <div class="pill-tabs" role="tablist">
+        <button type="button" class="pill on" data-authtab="login" role="tab">دخول</button>
+        <button type="button" class="pill" data-authtab="signup" role="tab">حساب جديد</button>
+      </div>
+
+      <form id="form-login" class="auth-form" autocomplete="on">
+        <label class="field">
+          <span>اسم المستخدم</span>
+          <input id="li-user" type="text" inputmode="text" autocapitalize="none" autocomplete="username" placeholder="مثلا: fady" required>
+        </label>
+        <label class="field">
+          <span>كلمة السر</span>
+          <input id="li-pass" type="password" autocomplete="current-password" placeholder="••••••" required>
+        </label>
+        <p class="form-error" id="li-err" hidden></p>
+        <button class="btn primary" type="submit">دخول</button>
+        <p class="hint">الحساب محفوظ على الجهاز ده. لو مسجل قبل كده ادخل بنفس البيانات.</p>
+      </form>
+
+      <form id="form-signup" class="auth-form" autocomplete="on" hidden>
+        <label class="field">
+          <span>اسمك</span>
+          <input id="su-name" type="text" autocomplete="name" placeholder="اسمك اللي هيظهر لأصحابك" required maxlength="30">
+        </label>
+        <label class="field">
+          <span>اسم المستخدم</span>
+          <input id="su-user" type="text" inputmode="latin" autocapitalize="none" autocomplete="username" placeholder="حروف انجليزي وأرقام، مثلا: fady29" required maxlength="20">
+        </label>
+        <label class="field">
+          <span>رقم الموبايل</span>
+          <input id="su-phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="01xxxxxxxxx" required maxlength="15">
+        </label>
+        <label class="field">
+          <span>كلمة السر</span>
+          <input id="su-pass" type="password" autocomplete="new-password" placeholder="6 حروف على الأقل" required minlength="6">
+        </label>
+        <p class="form-error" id="su-err" hidden></p>
+        <button class="btn primary" type="submit">اعمل حساب</button>
+        <p class="hint">بعد ما تعمل الحساب هتقدر تدور على أصحابك بالاسم أو اسم المستخدم أو رقم الموبايل.</p>
+      </form>
+    </div>
+    <p class="net-note" id="net-note"></p>
+  </div>
+</section>
+
+<!-- ======================= الشاشة الرئيسية ======================= -->
+<section id="screen-main" class="screen">
+  <header class="app-header">
+    <div class="hdr-side">
+      <button class="icon-btn" id="btn-settings" aria-label="الإعدادات">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.2 5.2l2.1 2.1M16.7 16.7l2.1 2.1M18.8 5.2l-2.1 2.1M7.3 16.7l-2.1 2.1"/></svg>
+      </button>
+    </div>
+    <div class="hdr-title">
+      <span>ونسة</span>
+      <small id="net-status" class="net-dot" title="حالة الاتصال"></small>
+    </div>
+    <div class="hdr-side">
+      <button class="avatar sm" id="btn-me" aria-label="حسابي"></button>
+    </div>
+  </header>
+
+  <main id="tab-chats" class="tab-panel on">
+    <div class="panel-head">
+      <h2>الشاتات</h2>
+      <button class="btn tiny" id="btn-find">دوّر على حد</button>
+    </div>
+    <div id="chats-list" class="list"></div>
+    <div class="empty" id="chats-empty">
+      <div class="empty-ico">💬</div>
+      <p>لسه مفيش شاتات</p>
+      <button class="btn ghost" id="btn-empty-search">دوّر على صاحبك وابدأ كلام</button>
+    </div>
+  </main>
+
+  <main id="tab-search" class="tab-panel">
+    <div class="panel-head"><h2>دوّر على حد</h2></div>
+    <div class="search-box">
+      <svg viewBox="0 0 24 24" class="s-ico"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5L21 21"/></svg>
+      <input id="search-input" type="search" placeholder="الاسم أو اسم المستخدم أو رقم الموبايل" autocomplete="off" autocapitalize="none">
+      <button class="icon-btn" id="search-clear" aria-label="مسح" hidden>×</button>
+    </div>
+    <div id="search-results" class="list"></div>
+    <div class="empty" id="search-empty">
+      <div class="empty-ico">🔎</div>
+      <p>اكتب اسم أو رقم وابدأ تدوّر</p>
+    </div>
+  </main>
+
+  <main id="tab-rooms" class="tab-panel">
+    <div class="panel-head">
+      <h2>الرومات</h2>
+      <button class="btn tiny" id="btn-new-room">اعمل روم</button>
+    </div>
+    <div id="rooms-list" class="list"></div>
+    <div class="empty" id="rooms-empty">
+      <div class="empty-ico">👥</div>
+      <p>مفيش رومات لسه</p>
+      <button class="btn ghost" id="btn-empty-room">اعمل روم واجمع أصحابك</button>
+    </div>
+  </main>
+
+  <main id="tab-profile" class="tab-panel">
+    <div class="panel-head"><h2>حسابي</h2></div>
+    <div class="profile-card">
+      <div class="avatar lg" id="me-avatar"></div>
+      <div class="profile-name" id="me-name"></div>
+      <div class="profile-user" id="me-user"></div>
+      <div class="profile-phone" id="me-phone"></div>
+    </div>
+    <div class="profile-rows">
+      <button class="row-btn" id="btn-install" hidden>
+        <span>ثبّت التطبيق على الشاشة</span><span class="chev">›</span>
+      </button>
+      <div class="row-static"><span>حالة الاتصال</span><span id="profile-status" class="muted">…</span></div>
+      <button class="row-btn danger" id="btn-logout"><span>خروج من الحساب</span><span class="chev">›</span></button>
+    </div>
+    <p class="foot-note">ونسة · من صنع الباشمهندس فادي مرزق</p>
+  </main>
+
+  <nav class="tabbar">
+    <button class="tab on" data-tab="chats">
+      <svg viewBox="0 0 24 24"><path d="M21 12c0 4.4-4 8-9 8-1 0-2-.14-2.9-.4L4 21l1.4-4.1C4.5 15.6 4 13.9 4 12c0-4.4 4-8 9-8s8 3.6 8 8z"/></svg>
+      <span>الشاتات</span>
+      <i class="badge" id="badge-chats" hidden></i>
+    </button>
+    <button class="tab" data-tab="search">
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5L21 21"/></svg>
+      <span>دوّر</span>
+    </button>
+    <button class="tab" data-tab="rooms">
+      <svg viewBox="0 0 24 24"><circle cx="9" cy="9" r="3.4"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><circle cx="17.5" cy="10" r="2.6"/><path d="M15.5 14.7c3 .3 5.5 2.3 5.5 5.3"/></svg>
+      <span>رومات</span>
+    </button>
+    <button class="tab" data-tab="profile">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.6"/><path d="M4.5 20c0-4 3.4-6.5 7.5-6.5s7.5 2.5 7.5 6.5"/></svg>
+      <span>حسابي</span>
+    </button>
+  </nav>
+</section>
+
+<!-- ======================= شات فردي ======================= -->
+<section id="screen-chat" class="screen">
+  <header class="chat-header">
+    <button class="icon-btn back" data-back aria-label="رجوع">
+      <svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>
+    </button>
+    <div class="avatar sm" id="chat-avatar"></div>
+    <div class="chat-who">
+      <div class="chat-name" id="chat-name">…</div>
+      <div class="chat-sub" id="chat-sub">…</div>
+    </div>
+    <button class="icon-btn" id="btn-call" aria-label="مكالمة صوتية">
+      <svg viewBox="0 0 24 24"><path d="M6.5 3.5h3l1.5 4-2 1.5c1 2.2 2.8 4 5 5l1.5-2 4 1.5v3c0 1.1-.9 2-2 2C10.6 18.5 5.5 13.4 5.5 5.5c0-1.1.9-2 2-2z"/></svg>
+    </button>
+  </header>
+  <div class="chat-body" id="chat-body">
+    <div class="chat-empty" id="chat-hint">قول أهلا 👋</div>
+  </div>
+  <form class="composer" id="form-send">
+    <input id="msg-input" type="text" placeholder="اكتب رسالة…" autocomplete="off" enterkeyhint="send">
+    <button class="send-btn" type="submit" aria-label="ابعت">
+      <svg viewBox="0 0 24 24"><path d="M3.4 20.4l17.2-8.4L3.4 3.6 3.4 10l11 2-11 2z"/></svg>
+    </button>
+  </form>
+</section>
+
+<!-- ======================= روم ======================= -->
+<section id="screen-room" class="screen">
+  <header class="chat-header room-header">
+    <button class="icon-btn back" data-back aria-label="رجوع">
+      <svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>
+    </button>
+    <div class="room-title">
+      <div class="chat-name" id="room-name">…</div>
+      <div class="chat-sub" id="room-sub">…</div>
+    </div>
+    <button class="icon-btn" id="btn-room-mic" aria-label="المايك">
+      <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0013 0M12 18v3"/></svg>
+    </button>
+  </header>
+  <div class="members-strip" id="room-members"></div>
+  <div class="chat-body" id="room-body"></div>
+  <form class="composer" id="form-room-send">
+    <input id="room-input" type="text" placeholder="اكتب في الروم…" autocomplete="off" enterkeyhint="send">
+    <button class="send-btn" type="submit" aria-label="ابعت">
+      <svg viewBox="0 0 24 24"><path d="M3.4 20.4l17.2-8.4L3.4 3.6 3.4 10l11 2-11 2z"/></svg>
+    </button>
+  </form>
+</section>
+
+<!-- ======================= مكالمة ======================= -->
+<section id="screen-call" class="screen call-screen">
+  <div class="call-bg"></div>
+  <div class="call-wrap">
+    <div class="call-avatar" id="call-avatar"></div>
+    <div class="call-name" id="call-name">…</div>
+    <div class="call-state" id="call-state">…</div>
+    <div class="call-timer" id="call-timer"></div>
+    <div class="call-actions">
+      <button class="call-btn mute" id="btn-call-mute" aria-label="كتم">
+        <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0013 0M12 18v3"/></svg>
+      </button>
+      <button class="call-btn end" id="btn-call-end" aria-label="اقفل">
+        <svg viewBox="0 0 24 24"><path d="M3.5 14.5c5-4 12-4 17 0l-2.5 3-3.5-1.5-.5-2.5c-2-.5-4-.5-6 0L7.5 16 4 17.5z"/></svg>
+      </button>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= مودالات ======================= -->
+<div class="modal" id="modal-room" hidden>
+  <div class="modal-card">
+    <h3>روم جديد</h3>
+    <label class="field"><span>اسم الروم</span><input id="new-room-name" type="text" placeholder="مثلا: شلة الكورة" maxlength="40"></label>
+    <p class="form-error" id="room-err" hidden></p>
+    <div class="modal-actions">
+      <button class="btn ghost" data-close-modal>إلغاء</button>
+      <button class="btn primary" id="btn-create-room">اعمل الروم</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="modal-join" hidden>
+  <div class="modal-card">
+    <h3>دخول روم بكود</h3>
+    <label class="field"><span>كود الروم</span><input id="join-code" type="text" inputmode="latin" autocapitalize="characters" placeholder="مثلا: K7M2" maxlength="8"></label>
+    <p class="form-error" id="join-err" hidden></p>
+    <div class="modal-actions">
+      <button class="btn ghost" data-close-modal>إلغاء</button>
+      <button class="btn primary" id="btn-join-room">دخول</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="modal-call" hidden>
+  <div class="modal-card call-incoming">
+    <div class="avatar lg" id="in-avatar"></div>
+    <h3 id="in-name">…</h3>
+    <p class="muted">مكالمة صوتية واردة</p>
+    <div class="modal-actions">
+      <button class="btn ghost" id="btn-decline">ارفض</button>
+      <button class="btn primary" id="btn-accept">رد</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+<div id="audio-root"></div>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" onerror="this.onerror=null;var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';document.head.appendChild(s);"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
