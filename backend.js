@@ -75,6 +75,8 @@ export class PeerBackend {
     this.phonePid = null;
     this.conns = new Map(); // peerId -> DataConnection
     this.hubs = new Map(); // roomPeerId -> Peer (الروم اللي أنا صاحبه)
+    this._restartCount = 0;
+    this._restartT = 0;
     this.pending = new Map(); // peerId -> [{resolve,reject}]
     this.ready = false;
   }
@@ -94,24 +96,39 @@ export class PeerBackend {
     this._openClaim();
   }
 
+  /* إعادة بناء الاتصال من الأول: أنضف من reconnect لما العنوان يبقى مشغول
+     أو السوكيت يفضل واقع. */
+  _restartMain(delayMs) {
+    clearTimeout(this._restartT);
+    this._restartT = setTimeout(() => {
+      if (this._restartCount > 30) return;
+      this._restartCount += 1;
+      try { this.peer && this.peer.destroy(); } catch (e) { /* ignore */ }
+      this._openMain();
+    }, delayMs);
+  }
+
   _openMain() {
-    this.onStatus('connecting');
+    this.onStatus(this._restartCount ? 'reconnecting' : 'connecting');
     const peer = new Peer(this.userPeerId, { debug: 1, config: { iceServers: ICE_SERVERS } });
     this.peer = peer;
 
     peer.on('open', () => {
       this.ready = true;
+      this._restartCount = 0;
       this.onStatus('online');
     });
     peer.on('connection', (conn) => this._attach(conn));
     peer.on('disconnected', () => {
       this.onStatus('reconnecting');
       try { peer.reconnect(); } catch (e) { /* ignore */ }
+      this._restartMain(6000);
     });
     peer.on('error', (err) => {
       const type = err && err.type;
       if (type === 'unavailable-id') {
         this.onStatus('taken');
+        this._restartMain(5000);
       } else if (type === 'peer-unavailable') {
         const m = String((err && err.message) || '');
         const pid = m.split(' ').pop();
@@ -119,7 +136,7 @@ export class PeerBackend {
         this.onStatus('peer-offline', pid);
       } else if (type === 'network' || type === 'server-error' || type === 'socket-error') {
         this.onStatus('reconnecting');
-        setTimeout(() => { try { peer.reconnect(); } catch (e) { /* ignore */ } }, 3000);
+        this._restartMain(4000);
       } else {
         this.onStatus('error', type);
       }
@@ -303,6 +320,7 @@ export class PeerBackend {
   }
 
   disconnect() {
+    clearTimeout(this._restartT);
     for (const p of this.hubs.values()) { try { p.destroy(); } catch (e) { /* ignore */ } }
     this.hubs.clear();
     for (const conn of this.conns.values()) { try { conn.close(); } catch (e) { /* ignore */ } }
