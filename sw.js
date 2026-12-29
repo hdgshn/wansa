@@ -1,5 +1,5 @@
 /* ونسة — service worker: يخلي التطبيق يفتح من غير نت */
-const CACHE = 'wansa-v1';
+const CACHE = 'wansa-v2';
 const ASSETS = [
   './', './index.html', './style.css', './app.js', './backend.js', './voice-kit.js',
   './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png',
@@ -22,15 +22,14 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== location.origin) return; // PeerJS والمكالمات على النت مباشرة
-  if (req.mode === 'navigate') {
-    e.respondWith(fetch(req).catch(() => caches.match('./index.html')));
-    return;
-  }
+  // network-first: التحديثات توصل فورًا، والكاش بيشتغل لما النت يقطع
   e.respondWith(
-    caches.match(req).then((hit) => hit || fetch(req).then((res) => {
-      const copy = res.clone();
-      caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
-      return res;
-    }).catch(() => caches.match('./index.html')))
+    fetch(req)
+      .then((res) => {
+        const copy = res.clone();
+        caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
+        return res;
+      })
+      .catch(() => caches.match(req).then((hit) => hit || caches.match('./index.html')))
   );
 });

@@ -20,6 +20,9 @@
   --safe-t: env(safe-area-inset-top, 0px);
 }
 
+/* global: the hidden attribute always wins over layout display */
+[hidden] { display: none !important; }
+
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 
 html, body {

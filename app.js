@@ -40,6 +40,8 @@ const S = {
   call: null,
   speaking: new Set(),
   pidToUser: {},
+  greeted: {},
+  myPid: null,
   micOn: false,
   installEvent: null,
 };
@@ -168,6 +170,8 @@ async function enterApp(account) {
   renderChats();
   renderRooms();
 
+  S.myPid = await usernamePeerId(S.me.u);
+  S.pidToUser[S.myPid] = S.me.u;
   startBackend();
   maybeJoinFromHash();
 }
@@ -211,6 +215,10 @@ async function onNetData(fromPid, data) {
   if (k === 'hello' && data.profile) {
     const p = data.profile;
     S.pidToUser[fromPid] = p.u;
+    if (!S.greeted[fromPid]) {
+      S.greeted[fromPid] = true;
+      S.backend.sendRaw(fromPid, { k: 'hello', profile: S.me });
+    }
     rememberProfile(p);
     if (S.active && S.active.type === 'chat' && S.active.id === p.u) {
       $('#chat-sub').textContent = 'متصل دلوقتي';
@@ -313,6 +321,11 @@ function retryPending() {
   }
 }
 
+function sendTo(username, obj) {
+  usernamePeerId(username).then((pid) => { S.pidToUser[pid] = username; }).catch(() => {});
+  return S.backend ? S.backend.send(username, obj) : Promise.resolve(false);
+}
+
 /* ----------------------------------------------------------- chats */
 function ensureChat(username) {
   if (!S.chats[username]) {
@@ -380,9 +393,9 @@ function openChat(username) {
 
   // tell the peer we've seen their messages
   const readIds = chat.msgs.filter((m) => m.from !== S.me.u).map((m) => m.id);
-  if (readIds.length) S.backend && S.backend.send(username, { k: 'r', ids: readIds });
+  if (readIds.length) S.backend && sendTo(username, { k: 'r', ids: readIds });
   // try to refresh their presence
-  S.backend && S.backend.send(username, { k: 'hello', profile: S.me });
+  S.backend && sendTo(username, { k: 'hello', profile: S.me });
 }
 
 function bubbleEl(m) {
@@ -431,7 +444,7 @@ async function sendMessage(text) {
   appendBubble(m);
   renderChats();
   if (!S.backend) { m.state = 'failed'; updateBubble(m); return; }
-  const ok = await S.backend.send(to, { k: 'm', id: m.id, from: S.me.u, text: m.text, ts: m.ts });
+  const ok = await sendTo(to, { k: 'm', id: m.id, from: S.me.u, text: m.text, ts: m.ts });
   m.state = ok ? 'sent' : 'failed';
   updateBubble(m);
   saveChats();
@@ -572,8 +585,8 @@ function openRoom(code) {
   // greet every known member so presence and voice can start
   for (const mem of room.members) {
     if (mem.u === S.me.u) continue;
-    S.backend && S.backend.send(mem.u, { k: 'hello', profile: S.me });
-    S.backend && S.backend.send(mem.u, { k: 'rjoin', code, profile: S.me, name: room.name });
+    S.backend && sendTo(mem.u, { k: 'hello', profile: S.me });
+    S.backend && sendTo(mem.u, { k: 'rjoin', code, profile: S.me, name: room.name });
   }
   if (S.micOn) room.members.forEach((m) => { if (m.u !== S.me.u) callMember(m.u); });
 }
@@ -613,7 +626,7 @@ async function sendRoomMessage(text) {
   $('#room-body').scrollTop = $('#room-body').scrollHeight;
   for (const mem of room.members) {
     if (mem.u === S.me.u) continue;
-    S.backend && S.backend.send(mem.u, { k: 'rm', code: room.code, ...m });
+    S.backend && sendTo(mem.u, { k: 'rm', code: room.code, ...m });
   }
 }
 
@@ -647,8 +660,8 @@ function hostAcceptJoin(fromPid, d) {
   S.backend.sendRaw(fromPid, roster);
   for (const mem of room.members) {
     if (mem.u === S.me.u || mem.u === who) continue;
-    S.backend.send(mem.u, roster);
-    S.backend.send(mem.u, { k: 'hello', profile: S.me });
+    sendTo(mem.u, roster);
+    sendTo(mem.u, { k: 'hello', profile: S.me });
   }
   if (S.active && S.active.type === 'room' && S.active.id === room.code) renderRoomMembers();
 }
@@ -672,7 +685,7 @@ function applyRoster(d) {
   // connect to everyone in the room
   for (const m of room.members) {
     if (m.u === S.me.u) continue;
-    S.backend.send(m.u, { k: 'hello', profile: S.me });
+    sendTo(m.u, { k: 'hello', profile: S.me });
     if (S.micOn) callMember(m.u);
   }
 }
@@ -680,7 +693,7 @@ function applyRoster(d) {
 async function joinRoom(host, code) {
   if (!S.backend) return toast('مفيش اتصال دلوقتي');
   toast('بيدخل الروم…');
-  const ok = await S.backend.send(host, { k: 'rjoin', code, profile: S.me, name: '' });
+  const ok = await sendTo(host, { k: 'rjoin', code, profile: S.me, name: '' });
   if (!ok) {
     toast('مش قادر أدخل الروم — صاحب الروم مش متصل');
     return;
@@ -713,7 +726,7 @@ class TaggedVoiceKit extends VoiceKit {
 function ensureVoice() {
   if (S.vk) return S.vk;
   S.vk = new TaggedVoiceKit({
-    selfId: null,
+    selfId: S.myPid,
     send: (to, data) => { S.backend && S.backend.sendRaw(to, data); },
     audioRoot: $('#audio-root'),
     bannerRoot: document.body,
@@ -723,7 +736,6 @@ function ensureVoice() {
     ],
     onChange: () => { renderCall(); },
   });
-  S.vk.selfId = async () => S.me ? await usernamePeerId(S.me.u) : null;
   return S.vk;
 }
 
@@ -757,7 +769,7 @@ async function startCall(profile) {
   S.pidToUser[pid] = profile.u;
   S.call.pid = pid;
   if (ok) ensureVoice().call(pid);
-  S.backend.send(profile.u, { k: 'callreq', from: S.me.u, name: S.me.name });
+  sendTo(profile.u, { k: 'callreq', from: S.me.u, name: S.me.name });
   S.call.timer = setTimeout(() => {
     if (S.call && S.call.state === 'calling') {
       S.call.state = 'noanswer';
@@ -769,7 +781,7 @@ async function startCall(profile) {
 
 function onIncomingCall(d) {
   if (S.call) {
-    S.backend.send(d.from, { k: 'calldecline' });
+    sendTo(d.from, { k: 'calldecline' });
     return;
   }
   const profile = S.contacts[d.from] || { u: d.from, name: d.name || d.from, color: colorFor(d.from) };
@@ -789,14 +801,14 @@ async function acceptCall() {
   S.pidToUser[pid] = S.call.user.u;
   S.call.pid = pid;
   if (ok) ensureVoice().call(pid);
-  S.backend.send(S.call.user.u, { k: 'callacc' });
+  sendTo(S.call.user.u, { k: 'callacc' });
   setCallLive();
 }
 
 function declineCall() {
   $('#modal-call').hidden = true;
   if (S.call && S.call.dir === 'in') {
-    S.backend.send(S.call.user.u, { k: 'calldecline' });
+    sendTo(S.call.user.u, { k: 'calldecline' });
     closeCall();
   }
 }
@@ -839,7 +851,7 @@ function setCallLiveIfNeeded() { /* placeholder for future states */ }
 function endCall() {
   if (!S.call) return;
   const { user } = S.call;
-  try { S.backend && S.backend.send(user.u, { k: 'callend' }); } catch (e) { /* ignore */ }
+  try { S.backend && sendTo(user.u, { k: 'callend' }); } catch (e) { /* ignore */ }
   if (S.vk) {
     usernamePeerId(user.u).then((pid) => S.vk.drop(pid)).catch(() => {});
   }
