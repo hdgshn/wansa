@@ -141,10 +141,32 @@ async function doLogin(ev) {
   enterApp(acc);
 }
 
+const SESSION_KEY = 'wansa.session';
+
+function saveSession(account) {
+  const token = uid() + uid();
+  store.set(SESSION_KEY, { u: account.u, token, ts: Date.now() });
+  try { sessionStorage.setItem('wansa.me', account.u); } catch (e) { /* ignore */ }
+}
+
+function readSession() {
+  let tab = null;
+  try { tab = sessionStorage.getItem('wansa.me'); } catch (e) { tab = null; }
+  if (tab && accountFor(tab)) return accountFor(tab);
+  const saved = store.get(SESSION_KEY, null);
+  if (saved && saved.u && accountFor(saved.u)) return accountFor(saved.u);
+  return null;
+}
+
+function clearSession() {
+  try { sessionStorage.removeItem('wansa.me'); } catch (e) { /* ignore */ }
+  try { localStorage.removeItem(SESSION_KEY); } catch (e) { /* ignore */ }
+}
+
 function logout() {
   try { S.backend && S.backend.disconnect(); } catch (e) { /* ignore */ }
   try { S.vk && S.vk.disable(); } catch (e) { /* ignore */ }
-  sessionStorage.removeItem('wansa.me');
+  clearSession();
   S.me = null;
   S.backend = null;
   S.vk = null;
@@ -154,7 +176,7 @@ function logout() {
 /* ----------------------------------------------------------- app entry */
 async function enterApp(account) {
   S.me = { u: account.u, name: account.name, phone: account.phone, color: account.color || colorFor(account.u) };
-  sessionStorage.setItem('wansa.me', S.me.u);
+  saveSession(account);
   S.accounts = store.get('wansa.accounts', []);
   S.chats = store.get('wansa.chats', {});
   S.rooms = store.get('wansa.rooms', {});
@@ -305,7 +327,9 @@ async function onNetData(fromPid, data) {
     return;
   }
 
-  if (typeof k === 'string' && k.indexOf('voice-') === 0) {
+  // voice-kit بيبعت رسايل الإشارة بالمفتاح t (مش k)، فبنقبل الاتنين
+  const kind = typeof data.k === 'string' ? data.k : (typeof data.t === 'string' ? data.t : '');
+  if (kind.indexOf('voice-') === 0) {
     ensureVoice().handle(fromPid, data);
   }
 }
@@ -1260,14 +1284,15 @@ async function boot() {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }
 
-  const saved = sessionStorage.getItem('wansa.me');
-  const acc = saved && accountFor(saved);
+  const acc = readSession();
   if (acc) {
     await enterApp(acc);
   } else {
     switchAuthTab(S.accounts.length ? 'login' : 'signup');
     show('screen-auth');
   }
+  const splash = $('#splash');
+  if (splash) { splash.style.opacity = '0'; setTimeout(() => splash.remove(), 260); }
 }
 
 boot();

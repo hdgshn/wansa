@@ -18,8 +18,16 @@
 </head>
 <body>
 
+<!-- شاشة البداية: بتمنع ظهور فورم الدخول لحظة قبل ما نعرف إذا كان فيه جلسة محفوظة -->
+<div id="splash">
+  <div class="brand-logo">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M12 22c0-6.6 5.4-12 12-12h16c6.6 0 12 5.4 12 12v10c0 6.6-5.4 12-12 12H30l-9 8v-8.6C15.8 41.7 12 37.2 12 32z" fill="currentColor" opacity=".18"/><path d="M24 27v10M32 23v18M40 27v10" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg>
+  </div>
+  <div class="splash-name">ونسة</div>
+</div>
+
 <!-- ======================= تسجيل الدخول ======================= -->
-<section id="screen-auth" class="screen on">
+<section id="screen-auth" class="screen">
   <div class="auth-wrap">
     <div class="brand">
       <div class="brand-logo">
@@ -281,6 +289,19 @@
 <div id="audio-root"></div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" onerror="this.onerror=null;var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';document.head.appendChild(s);"></script>
+<script>
+  /* لو الوحدة ما اشتغلتش لأي سبب، منسيبش المستخدم واقف على شاشة البداية */
+  setTimeout(function () {
+    var sp = document.getElementById('splash');
+    if (!sp) return;
+    sp.style.opacity = '0';
+    setTimeout(function () { sp.remove(); }, 260);
+    if (!document.querySelector('.screen.on')) {
+      var a = document.getElementById('screen-auth');
+      if (a) a.classList.add('on');
+    }
+  }, 6000);
+</script>
 <script type="module" src="app.js"></script>
 </body>
 </html>
