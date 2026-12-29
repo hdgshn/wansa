@@ -302,8 +302,8 @@ async function onNetData(fromPid, data) {
     return;
   }
 
-  if (typeof k === 'string' && k.indexOf('voice-') === 0 && S.vk) {
-    S.vk.handle(fromPid, data);
+  if (typeof k === 'string' && k.indexOf('voice-') === 0) {
+    ensureVoice().handle(fromPid, data);
   }
 }
 
@@ -704,8 +704,12 @@ async function joinRoom(host, code) {
   toast('بيدخل الروم…');
   const ok = await sendTo(host, { k: 'rjoin', code, profile: S.me, name: '' });
   if (!ok) {
-    toast('مش قادر أدخل الروم — صاحب الروم مش متصل');
-    return;
+    await new Promise((r) => setTimeout(r, 1500));
+    const retry = await sendTo(host, { k: 'rjoin', code, profile: S.me, name: '' });
+    if (!retry) {
+      toast(NETWORK_HINT + ' — أو صاحب الروم مش فاتح التطبيق');
+      return;
+    }
   }
   if (!S.rooms[code]) {
     S.rooms[code] = { code, name: 'روم ' + code, host, members: [{ u: S.me.u, name: S.me.name, color: S.me.color }], msgs: [], joined: true };
@@ -715,11 +719,18 @@ async function joinRoom(host, code) {
   setTimeout(() => { if (S.rooms[code]) openRoom(code); }, 700);
 }
 
-function maybeJoinFromHash() {
+async function maybeJoinFromHash() {
   const m = location.hash.match(/^#\/r\/([a-z0-9_]+)\/([A-Z0-9]{4,8})$/i);
   if (!m) return;
   history.replaceState(null, '', location.pathname);
-  joinRoom(m[1].toLowerCase(), m[2].toUpperCase());
+  const host = m[1].toLowerCase();
+  const code = m[2].toUpperCase();
+  // استنى لحد ما نبقى متصلين قبل ما نحاول ندخل
+  for (let i = 0; i < 20; i++) {
+    if (S.netOnline) break;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  joinRoom(host, code);
 }
 
 /* ----------------------------------------------------------- voice */
