@@ -13,6 +13,8 @@
  * and receives events through the callbacks given to the constructor.
  */
 
+import { ICE_SERVERS } from './ice.js';
+
 const PEER_PREFIX = 'wn1';
 const SALT = 'wansa/v1';
 
@@ -86,7 +88,7 @@ export class PeerBackend {
 
   _openMain() {
     this.onStatus('connecting');
-    const peer = new Peer(this.userPeerId, { debug: 1 });
+    const peer = new Peer(this.userPeerId, { debug: 1, config: { iceServers: ICE_SERVERS } });
     this.peer = peer;
 
     peer.on('open', () => {
@@ -121,7 +123,7 @@ export class PeerBackend {
   _openClaim() {
     if (!this.phonePid) return;
     try {
-      const cp = new Peer(this.phonePid, { debug: 0 });
+      const cp = new Peer(this.phonePid, { debug: 0, config: { iceServers: ICE_SERVERS } });
       this.claimPeer = cp;
       cp.on('connection', (conn) => {
         conn.on('open', () => {

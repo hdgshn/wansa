@@ -1,7 +1,7 @@
 /* ونسة — service worker: يخلي التطبيق يفتح من غير نت */
-const CACHE = 'wansa-v2';
+const CACHE = 'wansa-v3';
 const ASSETS = [
-  './', './index.html', './style.css', './app.js', './backend.js', './voice-kit.js',
+  './', './index.html', './style.css', './app.js', './backend.js', './ice.js', './voice-kit.js',
   './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png',
 ];
 

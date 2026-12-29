@@ -7,6 +7,7 @@
 
 import { PeerBackend, usernamePeerId, sha256Hex, normalizePhone, isValidPhone } from './backend.js';
 import { VoiceKit } from './voice-kit.js';
+import { ICE_SERVERS, NETWORK_HINT } from './ice.js';
 
 /* ----------------------------------------------------------- helpers */
 const $ = (s, r = document) => r.querySelector(s);
@@ -200,10 +201,18 @@ function onNetStatus(status, info) {
   const dot = $('#net-status');
   const txt = $('#profile-status');
   const online = status === 'online';
+  S.netOnline = online;
+  if (online) clearTimeout(onNetStatus._t);
   dot.className = 'net-dot' + (online ? ' online' : status === 'taken' || status === 'error' ? ' bad' : ' off');
   if (txt) txt.textContent = STATUS_TEXT[status] || status;
   if (status === 'taken') toast('الحساب ده مفتوح في جهاز تاني. اقفل التطبيق هناك وافتحه هنا.');
   if (status === 'unavailable') toast('مفيش اتصال بالإنترنت — التطبيق مش هيقدر يبعت دلوقتي');
+  if (status === 'reconnecting') {
+    clearTimeout(onNetStatus._t);
+    onNetStatus._t = setTimeout(() => {
+      if (!S.netOnline) toast(NETWORK_HINT);
+    }, 12000);
+  }
   if (status === 'online') retryPending();
 }
 
@@ -448,7 +457,7 @@ async function sendMessage(text) {
   m.state = ok ? 'sent' : 'failed';
   updateBubble(m);
   saveChats();
-  if (!ok) toast('مش قادر أوصله دلوقتي — الرسالة محفوظة وهتتبعت أول ما يفتح');
+  if (!ok) toast(NETWORK_HINT + ' — الرسالة محفوظة وهتتبعت أول ما يفتح');
 }
 
 function receiveMessage(from, data) {
@@ -496,7 +505,7 @@ async function runSearch(q) {
     }
   } else {
     if (statusEl) {
-      statusEl.innerHTML = `<span>${digitsOnly(query).length >= 8 ? 'مفيش حد بالرقم ده متصل دلوقتي' : 'مفيش حد بالاسم ده متصل دلوقتي'}</span>`;
+      statusEl.innerHTML = `<span>${digitsOnly(query).length >= 8 ? 'مفيش حد بالرقم ده متصل دلوقتي' : 'مفيش حد بالاسم ده متصل دلوقتي'} — ${NETWORK_HINT}</span>`;
     }
   }
 }
@@ -730,10 +739,7 @@ function ensureVoice() {
     send: (to, data) => { S.backend && S.backend.sendRaw(to, data); },
     audioRoot: $('#audio-root'),
     bannerRoot: document.body,
-    iceServers: [
-      { urls: 'stun:stun.l.google.com:19302' },
-      { urls: 'stun:stun1.l.google.com:19302' },
-    ],
+    iceServers: ICE_SERVERS,
     onChange: () => { renderCall(); },
   });
   return S.vk;
@@ -770,11 +776,18 @@ async function startCall(profile) {
   S.call.pid = pid;
   if (ok) ensureVoice().call(pid);
   sendTo(profile.u, { k: 'callreq', from: S.me.u, name: S.me.name });
-  S.call.timer = setTimeout(() => {
-    if (S.call && S.call.state === 'calling') {
-      S.call.state = 'noanswer';
+  S.call.hintTimer = setTimeout(() => {
+    if (S.call && (S.call.state === 'calling' || S.call.state === 'connecting')) {
+      S.call.hint = true;
       renderCall();
-      setTimeout(closeCall, 1200);
+    }
+  }, 12000);
+  S.call.timer = setTimeout(() => {
+    if (S.call && S.call.state !== 'live') {
+      S.call.state = 'noanswer';
+      S.call.hint = true;
+      renderCall();
+      setTimeout(closeCall, 1600);
     }
   }, 35000);
 }
@@ -837,7 +850,7 @@ function renderCall() {
   const st = $('#call-state');
   const tm = $('#call-timer');
   const map = { calling: 'بيتصل…', ringing: 'مكالمة واردة', connecting: 'بيكوّن المكالمة…', live: 'المكالمة شغالة', noanswer: 'محدش رد', declined: 'المكالمة اترفضت', ended: 'المكالمة قفلت' };
-  if (st) st.textContent = map[S.call.state] || '';
+  if (st) st.textContent = S.call.hint && S.call.state !== 'live' ? NETWORK_HINT : (map[S.call.state] || '');
   if (tm) tm.textContent = S.call.state === 'live' && S.call.liveAt
     ? new Date(Date.now() - S.call.liveAt).toISOString().slice(14, 19)
     : '';
@@ -861,6 +874,7 @@ function endCall() {
 function closeCall() {
   if (!S.call) return;
   clearTimeout(S.call.timer);
+  clearTimeout(S.call.hintTimer);
   clearInterval(S.call.tick);
   S.call = null;
   $('#modal-call').hidden = true;
