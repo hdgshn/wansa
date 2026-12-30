@@ -114,7 +114,7 @@ async function doSignup(ev) {
 
   const hash = await hashPass(rawUser, pass);
   const existing = accountFor(rawUser);
-  const account = { u: rawUser, name, phone, color: colorFor(rawUser), hash, ts: Date.now() };
+  const account = { u: rawUser, name, phone, color: colorFor(rawUser), hash, ts: Date.now(), phoneSearch: true };
 
   if (existing && existing.hash !== hash) {
     return formError('#su-err', 'اسم المستخدم ده محفوظ على الجهاز بكلمة سر تانية. جرّب اسم تاني أو ادخل بكلمة السر القديمة.');
@@ -175,7 +175,13 @@ function logout() {
 
 /* ----------------------------------------------------------- app entry */
 async function enterApp(account) {
-  S.me = { u: account.u, name: account.name, phone: account.phone, color: account.color || colorFor(account.u) };
+  S.me = {
+    u: account.u,
+    name: account.name,
+    phone: account.phone,
+    color: account.color || colorFor(account.u),
+    phoneSearch: account.phoneSearch !== false,
+  };
   saveSession(account);
   S.accounts = store.get('wansa.accounts', []);
   S.chats = store.get('wansa.chats', {});
@@ -195,6 +201,7 @@ async function enterApp(account) {
 
   S.myPid = await usernamePeerId(S.me.u);
   S.pidToUser[S.myPid] = S.me.u;
+  renderPhoneSearch();
   startBackend();
   maybeJoinFromHash();
 }
@@ -206,6 +213,7 @@ function startBackend() {
     onData: onNetData,
     onStatus: onNetStatus,
   });
+  S.backend.phoneSearchEnabled = S.me.phoneSearch !== false;
   S.backend.start();
 }
 
@@ -1133,6 +1141,26 @@ function setTab(tab) {
   if (tab === 'rooms') renderRooms();
 }
 
+function renderPhoneSearch() {
+  const on = !!(S.me && S.me.phoneSearch !== false);
+  const sw = $('#phone-search-switch');
+  const btn = $('#btn-phone-search');
+  if (sw) sw.classList.toggle('on', on);
+  if (btn) btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+}
+
+function setPhoneSearch(enabled) {
+  if (!S.me) return;
+  S.me.phoneSearch = !!enabled;
+  const acc = accountFor(S.me.u);
+  if (acc) { acc.phoneSearch = S.me.phoneSearch; store.set('wansa.accounts', S.accounts); }
+  renderPhoneSearch();
+  if (S.backend) S.backend.setPhoneSearch(S.me.phoneSearch);
+  toast(S.me.phoneSearch
+    ? 'تمام — أي حد عنده رقمك يقدر يلاقيك'
+    : 'تمام — محدش هيلاقيك برقم الموبايل، بس باسم المستخدم عادي');
+}
+
 function wire() {
   $$('[data-authtab]').forEach((b) => b.addEventListener('click', () => switchAuthTab(b.dataset.authtab)));
   $('#form-login').addEventListener('submit', doLogin);
@@ -1145,6 +1173,7 @@ function wire() {
   $('#btn-empty-search').addEventListener('click', () => setTab('search'));
   $('#btn-new-room').addEventListener('click', () => { $('#modal-room').hidden = false; $('#new-room-name').focus(); });
   $('#btn-empty-room').addEventListener('click', () => { $('#modal-room').hidden = false; $('#new-room-name').focus(); });
+  $('#btn-phone-search').addEventListener('click', () => setPhoneSearch(!(S.me && S.me.phoneSearch !== false)));
   $('#btn-logout').addEventListener('click', logout);
   $$('[data-close-modal]').forEach((b) => b.addEventListener('click', () => { $('#modal-room').hidden = true; $('#modal-join').hidden = true; }));
 

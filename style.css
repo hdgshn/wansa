@@ -454,3 +454,20 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
   transition: opacity .25s ease;
 }
 .splash-name { font-size: 26px; font-weight: 800; letter-spacing: .5px; }
+
+/* ------------------------------------------------ switch */
+.switch {
+  width: 46px; height: 26px; border-radius: 13px;
+  background: rgba(255,255,255,.14);
+  display: inline-flex; align-items: center; padding: 3px;
+  transition: background .18s;
+  flex: 0 0 auto;
+}
+.switch i {
+  width: 20px; height: 20px; border-radius: 50%;
+  background: #8696a0;
+  transform: translateX(0);
+  transition: transform .18s, background .18s;
+}
+.switch.on { background: rgba(0,200,150,.35); }
+.switch.on i { background: var(--accent); transform: translateX(-20px); }

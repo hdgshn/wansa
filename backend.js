@@ -71,6 +71,7 @@ export class PeerBackend {
     this.onStatus = onStatus || (() => {});
     this.peer = null;
     this.claimPeer = null;
+    this.phoneSearchEnabled = true;
     this.userPeerId = null;
     this.phonePid = null;
     this.conns = new Map(); // peerId -> DataConnection
@@ -147,6 +148,7 @@ export class PeerBackend {
      It says which username owns it, then hangs up. Nothing else is revealed. */
   _openClaim() {
     if (!this.phonePid) return;
+    if (!this.phoneSearchEnabled) return; // المستخدم قافل البحث بالرقم: العنوان مش بيتفتح
     try {
       const cp = new Peer(this.phonePid, { debug: 0, config: { iceServers: ICE_SERVERS } });
       this.claimPeer = cp;
@@ -158,6 +160,23 @@ export class PeerBackend {
       });
       cp.on('error', () => { /* a duplicate claim just means another tab has it */ });
     } catch (e) { /* ignore */ }
+  }
+
+  /** يسمح أو يمنع إن حد يلاقيه برقم موبايله.
+      لما يبقى مقفول، العنوان المشتق من الرقم بيتقفل تمامًا، فالبحث بالرقم
+      مش هيلاقي حد — مش مجرد إخفاء زرار. */
+  setPhoneSearch(enabled) {
+    const want = !!enabled;
+    if (this.phoneSearchEnabled === want && (want ? !!this.claimPeer : !this.claimPeer)) return;
+    this.phoneSearchEnabled = want;
+    if (!want) {
+      if (this.claimPeer) {
+        try { this.claimPeer.destroy(); } catch (e) { /* ignore */ }
+        this.claimPeer = null;
+      }
+      return;
+    }
+    if (!this.claimPeer) this._openClaim();
   }
 
   /** افتح عنوان الروم ده باسمي (صاحب الروم). يرجع الـ Peer أو null. */
